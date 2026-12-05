@@ -13,8 +13,8 @@ jobs:
     strategy:
       matrix:
         include:
-          # Linux: amd64 は suspicious-rice + suspicious-rice-login (webkit2gtk ネイティブ)
-          # arm64 / arm / 386 は suspicious-rice のみ (login の webkit2gtk はクロスビルド不可)
+          # Linux: 全 arch で suspicious-rice + suspicious-rice-login。
+          # amd64 は webkit2gtk ネイティブ、arm64/arm/386 は multiarch クロスビルド
           - os: ubuntu-latest
             goos: linux
             goarch: amd64
@@ -23,32 +23,39 @@ jobs:
             rust_target: ""
             apt: "pkg-config libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev"
             linker_env: ""
+            dpkg_arch: ""
+            pkg_arch: ""
           - os: ubuntu-latest
             goos: linux
             goarch: arm64
             ext: ""
-            login: false
+            login: true
             rust_target: aarch64-unknown-linux-gnu
             apt: "gcc-aarch64-linux-gnu"
             linker_env: "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc"
+            dpkg_arch: "arm64"
+            pkg_arch: "aarch64-linux-gnu"
           - os: ubuntu-latest
             goos: linux
             goarch: arm
             ext: ""
-            login: false
+            login: true
             rust_target: armv7-unknown-linux-gnueabihf
             apt: "gcc-arm-linux-gnueabihf"
             linker_env: "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc"
+            dpkg_arch: "armhf"
+            pkg_arch: "arm-linux-gnueabihf"
           - os: ubuntu-latest
             goos: linux
             goarch: "386"
             ext: ""
-            login: false
+            login: true
             rust_target: i686-unknown-linux-gnu
             apt: "gcc-multilib"
             linker_env: "CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=gcc"
-          # Windows: amd64 は suspicious-rice + suspicious-rice-login
-          # arm64 は suspicious-rice のみ (wry/tao の ARM64 は未検証)
+            dpkg_arch: "i386"
+            pkg_arch: "i386-linux-gnu"
+          # Windows: 全 arch で suspicious-rice + suspicious-rice-login
           - os: windows-latest
             goos: windows
             goarch: amd64
@@ -57,14 +64,18 @@ jobs:
             rust_target: ""
             apt: ""
             linker_env: ""
+            dpkg_arch: ""
+            pkg_arch: ""
           - os: windows-latest
             goos: windows
             goarch: arm64
             ext: ".exe"
-            login: false
+            login: true
             rust_target: aarch64-pc-windows-msvc
             apt: ""
             linker_env: ""
+            dpkg_arch: ""
+            pkg_arch: ""
           # macOS: suspicious-rice のみ (login は webkit2gtk の都合で含めない)
           - os: macos-latest
             goos: darwin
@@ -74,6 +85,8 @@ jobs:
             rust_target: aarch64-apple-darwin
             apt: ""
             linker_env: ""
+            dpkg_arch: ""
+            pkg_arch: ""
           - os: macos-latest
             goos: darwin
             goarch: amd64
@@ -82,6 +95,8 @@ jobs:
             rust_target: x86_64-apple-darwin
             apt: ""
             linker_env: ""
+            dpkg_arch: ""
+            pkg_arch: ""
 
     steps:
     - uses: actions/checkout@v4
@@ -91,6 +106,21 @@ jobs:
       run: |
         sudo apt-get update
         sudo apt-get install -y ${{ matrix.apt }}
+
+    # クロスビルド用に multiarch で webkit2gtk を導入する
+    # (arm64/armhf は ports.ubuntu.com、i386 は archive.ubuntu.com)
+    - name: Enable multiarch (cross webkit2gtk)
+      if: matrix.dpkg_arch != ''
+      run: |
+        sudo dpkg --add-architecture ${{ matrix.dpkg_arch }}
+        if [ "${{ matrix.dpkg_arch }}" != "i386" ]; then
+          # 既存の archive ソースをネイティブ arch に限定し、ports を追加
+          sudo sed -i 's/^Types: deb$/Types: deb\nArchitectures: amd64 i386/' /etc/apt/sources.list.d/ubuntu.sources
+          SUITES=$(grep '^Suites:' /etc/apt/sources.list.d/ubuntu.sources | sed 's/^Suites: //' | tr '\n' ' ')
+          printf 'Types: deb\nURIs: http://ports.ubuntu.com/ubuntu-ports/\nSuites: %s\nComponents: main universe\nSigned-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\nArchitectures: %s\n' "$SUITES" "${{ matrix.dpkg_arch }}" | sudo tee /etc/apt/sources.list.d/ubuntu-ports.sources
+        fi
+        sudo apt-get update
+        sudo apt-get install -y libwebkit2gtk-4.1-dev:${{ matrix.dpkg_arch }}
 
     - name: Add Rust target
       if: matrix.rust_target != ''
@@ -112,7 +142,16 @@ jobs:
     - name: Build suspicious-rice-login
       if: matrix.login
       shell: bash
+      env:
+        LINKER_ENV: ${{ matrix.linker_env }}
+        PKG_ARCH: ${{ matrix.pkg_arch }}
       run: |
+        if [ -n "$LINKER_ENV" ]; then export "$LINKER_ENV"; fi
+        if [ -n "$PKG_ARCH" ]; then
+          # gtk-rs 系 sys crate のクロス pkg-config
+          export PKG_CONFIG_ALLOW_CROSS=1
+          export PKG_CONFIG_LIBDIR="/usr/lib/$PKG_ARCH/pkgconfig:/usr/share/pkgconfig"
+        fi
         cd suspicious-rice-login
         if [ -n "${{ matrix.rust_target }}" ]; then
           cargo build --release --target ${{ matrix.rust_target }}
