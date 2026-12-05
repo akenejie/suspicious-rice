@@ -13,13 +13,58 @@ jobs:
     strategy:
       matrix:
         include:
-          # Linux (amd64): suspicious-rice + suspicious-rice-login
+          # Linux: amd64 は suspicious-rice + suspicious-rice-login (webkit2gtk ネイティブ)
+          # arm64 / arm / 386 は suspicious-rice のみ (login の webkit2gtk はクロスビルド不可)
           - os: ubuntu-latest
             goos: linux
             goarch: amd64
             ext: ""
             login: true
             rust_target: ""
+            apt: "pkg-config libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev"
+            linker_env: ""
+          - os: ubuntu-latest
+            goos: linux
+            goarch: arm64
+            ext: ""
+            login: false
+            rust_target: aarch64-unknown-linux-gnu
+            apt: "gcc-aarch64-linux-gnu"
+            linker_env: "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc"
+          - os: ubuntu-latest
+            goos: linux
+            goarch: arm
+            ext: ""
+            login: false
+            rust_target: armv7-unknown-linux-gnueabihf
+            apt: "gcc-arm-linux-gnueabihf"
+            linker_env: "CARGO_TARGET_ARMV7_UNKNOWN_LINUX_GNUEABIHF_LINKER=arm-linux-gnueabihf-gcc"
+          - os: ubuntu-latest
+            goos: linux
+            goarch: "386"
+            ext: ""
+            login: false
+            rust_target: i686-unknown-linux-gnu
+            apt: "gcc-multilib"
+            linker_env: "CARGO_TARGET_I686_UNKNOWN_LINUX_GNU_LINKER=gcc"
+          # Windows: amd64 は suspicious-rice + suspicious-rice-login
+          # arm64 は suspicious-rice のみ (wry/tao の ARM64 は未検証)
+          - os: windows-latest
+            goos: windows
+            goarch: amd64
+            ext: ".exe"
+            login: true
+            rust_target: ""
+            apt: ""
+            linker_env: ""
+          - os: windows-latest
+            goos: windows
+            goarch: arm64
+            ext: ".exe"
+            login: false
+            rust_target: aarch64-pc-windows-msvc
+            apt: ""
+            linker_env: ""
           # macOS: suspicious-rice のみ (login は webkit2gtk の都合で含めない)
           - os: macos-latest
             goos: darwin
@@ -27,28 +72,25 @@ jobs:
             ext: ""
             login: false
             rust_target: aarch64-apple-darwin
+            apt: ""
+            linker_env: ""
           - os: macos-latest
             goos: darwin
             goarch: amd64
             ext: ""
             login: false
             rust_target: x86_64-apple-darwin
-          # Windows (amd64): .exe
-          - os: windows-latest
-            goos: windows
-            goarch: amd64
-            ext: ".exe"
-            login: true
-            rust_target: ""
+            apt: ""
+            linker_env: ""
 
     steps:
     - uses: actions/checkout@v4
 
-    - name: Install Linux deps (webkit2gtk)
-      if: matrix.login && runner.os == 'Linux'
+    - name: Install packages (apt)
+      if: matrix.apt != ''
       run: |
         sudo apt-get update
-        sudo apt-get install -y pkg-config libglib2.0-dev libgtk-3-dev libwebkit2gtk-4.1-dev
+        sudo apt-get install -y ${{ matrix.apt }}
 
     - name: Add Rust target
       if: matrix.rust_target != ''
@@ -56,7 +98,10 @@ jobs:
 
     - name: Build suspicious-rice
       shell: bash
+      env:
+        LINKER_ENV: ${{ matrix.linker_env }}
       run: |
+        if [ -n "$LINKER_ENV" ]; then export "$LINKER_ENV"; fi
         cd suspicious-rice
         if [ -n "${{ matrix.rust_target }}" ]; then
           cargo build --release --target ${{ matrix.rust_target }}
