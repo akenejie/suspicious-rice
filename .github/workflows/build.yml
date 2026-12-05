@@ -116,9 +116,13 @@ jobs:
     - name: Enable multiarch (cross webkit2gtk)
       if: matrix.dpkg_arch != ''
       run: |
+        # 先にネイティブを最新pocketに揃えないと、foreign arch の dev パッケージが
+        # 要求する all-arch パッケージのバージョンと噛み合わず依存解決に失敗する
+        sudo apt-get update
+        sudo apt-get upgrade -y
         sudo dpkg --add-architecture ${{ matrix.dpkg_arch }}
         sudo apt-get update
-        sudo apt-get install -y libwebkit2gtk-4.1-dev:${{ matrix.dpkg_arch }}
+        sudo apt-get install -y --no-install-recommends libwebkit2gtk-4.1-dev:${{ matrix.dpkg_arch }}
 
     - name: Add Rust target
       if: matrix.rust_target != ''
