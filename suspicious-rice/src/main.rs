@@ -100,8 +100,8 @@ impl std::str::FromStr for Hardness {
   11  炊飯完了
   (4=調理中(レシピ)/7=不明 はAX1では未使用)
 
-本体のエラー (statusのerror=true): error_number=<本体エラー番号> のみ出力 (日本語は出力しない)
-  46 = 水残量不足 「●水タンク内の水が不足しています。→水を補充して、「START」ボタンを押してください。」
+本体のエラー (statusのerror=true): error_code=<Type><番号> のみ出力 (日本語は出力しない)
+  U46 = 水残量不足 「●水タンク内の水が不足しています。→水を補充して、「START」ボタンを押してください。」
   その他の番号 = 本体の表示 / 取扱説明書を参照
   not_enough_water=true = 水タンク不足フラグ / not_enough_rice=true = 米不足フラグ
 
@@ -734,7 +734,9 @@ fn cmd_reserve(cli: &Cli, p: ReserveParams) -> Result<()> {
 	let st = retry_on_transient(|| get_status(&client, &appliance_id))?;
 	if let Some(e) = &st.errorInfo {
 		bail!(
-			"炊飯器でエラーが発生しています (error_number={:?}) (reserve を中断)",
+			"炊飯器でエラーが発生しています (error_code={}{}={:?}) (reserve を中断)",
+			e.deviceErrorType.clone().unwrap_or_default(),
+			e.deviceErrorNumber.clone().map(|n| n.to_string()).unwrap_or_default(),
 			e.deviceErrorNumber
 		);
 	}
@@ -848,8 +850,13 @@ fn cmd_status(cli: &Cli) -> Result<()> {
 	fields.push(("error", serde_json::json!(st.errorInfo.is_some())));
 	if let Some(e) = &st.errorInfo {
 		// 日本語 (error_title/error_message) は出力しない。意味は usage 参照
+		// error_code = deviceErrorType + deviceErrorNumber (例: U46 = 水残量不足)
 		if let Some(n) = &e.deviceErrorNumber {
-			fields.push(("error_number", n.clone()));
+			fields.push(("error_code", s_field(&format!(
+				"{}{}",
+				e.deviceErrorType.clone().unwrap_or_default(),
+				n
+			))));
 		}
 	}
 	fields.push(("child_lock", serde_json::json!(st.isChildLock == Some(true))));
