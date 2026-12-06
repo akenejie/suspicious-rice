@@ -950,9 +950,7 @@ fn cmd_status(cli: &Cli) -> Result<()> {
 	}
 	emit(fields);
 
-	if st.errorInfo.is_some() {
-		bail!("炊飯器でエラーが発生しています");
-	}
+	// error=true / error_code としてすでに出力済みなので、重複する ERROR 行は出さない
 	if st.isChildLock == Some(true) {
 		bail!("チャイルドロック中です");
 	}
