@@ -109,6 +109,8 @@ pub struct RcErrorInfo {
 	#[serde(default)]
 	pub deviceErrorNumber: Option<serde_json::Value>,
 	#[serde(default)]
+	pub deviceErrorType: Option<String>,
+	#[serde(default)]
 	pub deviceErrorTitle: Option<String>,
 	#[serde(default)]
 	pub deviceErrorMessage: Option<String>,

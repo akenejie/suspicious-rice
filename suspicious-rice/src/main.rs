@@ -88,11 +88,31 @@ impl std::str::FromStr for Hardness {
   （全て0.25合単位で指定可能）
   例: 今すぐカレー用0.5合 → reserve now 0.5 h5 / 明朝6:30に銀シャリ1合 → reserve 1 h0 6:30
 
+本体の状態 status_id (status コマンド):
+  1   待機中
+  2   本体操作中 (本体操作が優先されアプリ/CLIからの送信は不可)
+  3   炊飯中 (あと約n分)
+  5   炊飯中 (炊き上げ時刻表示)
+  6   保温中
+  8   お手入れ中
+  9   予約中
+  10  炊飯中
+  11  炊飯完了
+  (4=調理中(レシピ)/7=不明 はAX1では未使用)
+
+本体のエラー (statusのerror=true): error_number=<本体エラー番号> のみ出力 (日本語は出力しない)
+  46 = 水残量不足 「●水タンク内の水が不足しています。→水を補充して、「START」ボタンを押してください。」
+  その他の番号 = 本体の表示 / 取扱説明書を参照
+  not_enough_water=true = 水タンク不足フラグ / not_enough_rice=true = 米不足フラグ
+
 水の目安: タンク600ml=2合。1合の炊飯で水1合(300ml)消費と換算
+  水残量は0.25合単位 (本体の炊飯単位)。--water は0.25合の倍数のみ、表示は0.25合単位に丸め
 出力: 標準出力は key=value 行のみ。診断・エラーはstderr。
   サーバエラー時は実行ファイル横の suspicious-rice-error.log に追記されます。
 エラー: E302L017-1 = 「他の登録ユーザーが操作中ではありませんか？時間をおいてから再度お試しください。」
+  別の端末で操作していた場合に返る。しばらく待ってから再実行すること
 エラー: E302L017-2 = 「炊飯器本体の状態を確認してから再度お試しください。」
+  本体の状態 (炊飯中・フタ開・エラー表示など) を確認してから再実行すること
 "#
 )]
 struct Cli {
@@ -591,7 +611,8 @@ fn fetch_cloud_rice(client: &KapfClient, appliance_id: &str, spec: &Spec) -> Res
 type Fields = Vec<(&'static str, serde_json::Value)>;
 
 fn s_field(v: &str) -> serde_json::Value {
-	serde_json::Value::String(v.to_string())
+	// 改行は key=value 形式 (= のない行) を壊すので \n リテラルに置換する
+	serde_json::Value::String(v.replace('\n', "\\n"))
 }
 
 fn emit(fields: Fields) {
@@ -711,8 +732,11 @@ fn cmd_reserve(cli: &Cli, p: ReserveParams) -> Result<()> {
 	let appliance_id = resolve_appliance_id(&state)?;
 
 	let st = retry_on_transient(|| get_status(&client, &appliance_id))?;
-	if st.errorInfo.is_some() {
-		bail!("炊飯器でエラーが発生しています (reservation を中断)");
+	if let Some(e) = &st.errorInfo {
+		bail!(
+			"炊飯器でエラーが発生しています (error_number={:?}) (reserve を中断)",
+			e.deviceErrorNumber
+		);
 	}
 	if st.isChildLock == Some(true) {
 		bail!("チャイルドロック中です");
@@ -823,11 +847,9 @@ fn cmd_status(cli: &Cli) -> Result<()> {
 	}
 	fields.push(("error", serde_json::json!(st.errorInfo.is_some())));
 	if let Some(e) = &st.errorInfo {
-		if let Some(t) = &e.deviceErrorTitle {
-			fields.push(("error_title", s_field(t)));
-		}
-		if let Some(m) = &e.deviceErrorMessage {
-			fields.push(("error_message", s_field(m)));
+		// 日本語 (error_title/error_message) は出力しない。意味は usage 参照
+		if let Some(n) = &e.deviceErrorNumber {
+			fields.push(("error_number", n.clone()));
 		}
 	}
 	fields.push(("child_lock", serde_json::json!(st.isChildLock == Some(true))));
