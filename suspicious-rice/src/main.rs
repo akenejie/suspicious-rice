@@ -75,7 +75,7 @@ impl std::str::FromStr for Hardness {
   suspicious-rice cancel                             # 予約取消
   suspicious-rice setremaining --rice 2kg --water 2  # 補充や炊飯後の確定
 
-炊き方 h<ID> (銀シャリは数字がそのまま硬さ):
+炊き方 h<ID> (銀シャリは数字がそのまま硬さ、ふつうの炊飯時間は合数で52〜60分):
   -3   銀シャリ やわらか3          0.5〜2.0合  60分
   ...
    0      〃    ふつう                 〃       〃
